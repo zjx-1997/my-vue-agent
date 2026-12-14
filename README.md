@@ -4,6 +4,8 @@ Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduct
 
 ## Setup
 
+> **Prerequisites:** [Node.js](https://nodejs.org/) **22.22.3 or later** (Node 24 / 26 are also supported), per Nuxt 4.7's `engines` requirement.
+
 Make sure to install dependencies:
 
 ```bash
