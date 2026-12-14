@@ -14,6 +14,7 @@
     "@ai-sdk/openai-compatible": "^3.0.105",
     "@ai-sdk/vue": "^4.0.194",
     "ai": "^7.1.5",
+    "marked": "^18.4.1",
     "nuxt": "^4.7.1",
     "openai": "^7.72.0",
     "vue": "^3.5.46",
