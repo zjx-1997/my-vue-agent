@@ -35,13 +35,13 @@ const renderMarkdown = (text: string) => {
 
     <!-- 空状态快捷词 -->
     <div v-if="messages.length === 0" class="empty-state">
-      <p>试试直接问我真实城市的天气与穿衣搭配：</p>
+      <p>试试先告诉我你的穿衣偏好，再问我真实城市的天气：</p>
       <div class="quick-prompts">
+        <button type="button" @click="input = '记住，我特别怕冷，低于15度就必须穿厚羽绒服。'">
+          “记住，我特别怕冷，低于15度就必须穿厚羽绒服。”
+        </button>
         <button type="button" @click="input = '明天去福州出差，天气如何？该怎么穿衣服？'">
           “明天去福州出差，天气如何？该怎么穿衣服？”
-        </button>
-        <button type="button" @click="input = '北京今天冷不冷，需要穿羽绒服吗？'">
-          “北京今天冷不冷，需要穿羽绒服吗？”
         </button>
       </div>
     </div>
@@ -73,7 +73,17 @@ const renderMarkdown = (text: string) => {
                 <div class="reasoning-content">{{ part.text }}</div>
               </details>
 
-              <!-- 2. 专属穿衣建议卡片 (必须排在通用 tool- 前面) -->
+              <!-- 2. 专属长期记忆写入卡片 -->
+              <div v-else-if="part.type === 'tool-saveMemory'" class="card-wrapper">
+                <div v-if="part.state !== 'output-available'" class="loading-bar purple">
+                  🧠 正在将你的偏好写入长期记忆...
+                </div>
+                <div v-else class="memory-card">
+                  🧠 <strong>已写入长期记忆：</strong>{{ part.output?.fact }}
+                </div>
+              </div>
+
+              <!-- 3. 专属穿衣建议卡片 -->
               <div v-else-if="part.type === 'tool-getOutfitAdvice'" class="card-wrapper">
                 <div v-if="part.state !== 'output-available'" class="loading-bar amber">
                   👔 正在分析气温并生成穿衣建议...
@@ -84,7 +94,7 @@ const renderMarkdown = (text: string) => {
                 </div>
               </div>
 
-              <!-- 3. 外部 MCP 工具通用状态条 -->
+              <!-- 4. 外部 MCP 工具通用状态条 (放在具体工具后面兜底) -->
               <div v-else-if="part.type.startsWith('tool-')" class="card-wrapper">
                 <div v-if="part.state === 'output-error'" class="mcp-bar error">
                   ⚠️ <strong>MCP 工具 ({{ part.type.replace('tool-', '') }}) 重试中：</strong>正在自动调整参数格式...
@@ -97,7 +107,7 @@ const renderMarkdown = (text: string) => {
                 </div>
               </div>
 
-              <!-- 4. Markdown 正文 -->
+              <!-- 5. Markdown 正文 -->
               <div
                 v-else-if="part.type === 'text'"
                 class="markdown-body"
@@ -117,7 +127,7 @@ const renderMarkdown = (text: string) => {
       <form @submit.prevent="handleSubmit" class="input-form">
         <input
           v-model="input"
-          placeholder="输入问题，例如：明天去福州出差，天气如何？该怎么穿衣服？"
+          placeholder="输入问题，例如：记住我怕冷 / 明天去福州出差天气如何？"
           :disabled="status !== 'ready'"
         />
         <button type="submit" :disabled="status !== 'ready' || !input.trim()">
@@ -176,15 +186,15 @@ const renderMarkdown = (text: string) => {
 }
 .quick-prompts {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   gap: 10px;
   margin-top: 16px;
 }
 .quick-prompts button {
   background: #f3f4f6;
   border: 1px solid #e5e7eb;
-  padding: 8px 14px;
+  padding: 8px 16px;
   border-radius: 20px;
   font-size: 13px;
   color: #374151;
@@ -268,6 +278,24 @@ const renderMarkdown = (text: string) => {
   line-height: 1.5;
 }
 
+/* 专属记忆卡片 */
+.memory-card {
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  color: #5b21b6;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.loading-bar.purple {
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  color: #6d28d9;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
 /* 专属穿衣卡片 */
 .outfit-card {
   background: #fffbeb;
@@ -280,6 +308,14 @@ const renderMarkdown = (text: string) => {
   font-weight: 700;
   color: #92400e;
   margin-bottom: 4px;
+}
+.loading-bar.amber {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #b45309;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 12px;
 }
 
 /* MCP 工具状态条 */
@@ -302,14 +338,6 @@ const renderMarkdown = (text: string) => {
   background: #fef2f2;
   border: 1px solid #fecaca;
   color: #b91c1c;
-}
-.loading-bar.amber {
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  color: #b45309;
-  padding: 10px 14px;
-  border-radius: 10px;
-  font-size: 12px;
 }
 
 /* Markdown 正文排版 */
