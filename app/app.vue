@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { useChat } from '@ai-sdk/vue'
 import { marked } from 'marked'
 
-const { messages, sendMessage, status, error } = useChat({ api: '/api/chat' })
+const { messages, sendMessage, addToolOutput, status, error } = useChat({ api: '/api/chat' })
 const input = ref('')
 
 const handleSubmit = () => {
@@ -11,8 +11,56 @@ const handleSubmit = () => {
   sendMessage({ text: input.value })
   input.value = ''
 }
+// 处理用户的审批点击
+const handleApproveWrite = async (toolCallId: string, args: any, approved: boolean) => {
+  if (!approved) {
+    // 拒绝写入
+    addToolOutput({
+      tool: 'proposeWriteVueFile',
+      toolCallId,
+      output: { approved: false, message: '用户拒绝了本次文件写入。' },
+    })
+    return
+  }
 
-const renderMarkdown = (text: string) => marked.parse(text || '', { breaks: true })
+  try {
+    // 批准写入：调用接口写盘
+    const res = await $fetch('/api/write-file', {
+      method: 'POST',
+      body: { relativePath: args.relativePath, code: args.code },
+    })
+    // 通知 Agent 写入完成，继续对话
+    addToolOutput({
+      tool: 'proposeWriteVueFile',
+      toolCallId,
+      output: { approved: true, savedPath: res.savedPath },
+    })
+  } catch (err: any) {
+    addToolOutput({
+      tool: 'proposeWriteVueFile',
+      toolCallId,
+      output: { approved: false, message: `写入失败: ${err.message}` },
+    })
+  }
+}
+// 替换你原来的 renderMarkdown 函数：
+const renderMarkdown = (text: string) => {
+  if (!text) return ''
+
+  // 防卡崩核心保护：如果正在流式输出中，且内容包含代码块或超过 800 字，暂不做全量正则解析，避免 CPU 100% 卡死
+  const hasUnclosedCodeBlock = (text.match(/```/g) || []).length % 2 !== 0
+  if (status.value !== 'ready' && (hasUnclosedCodeBlock || text.length > 800)) {
+    // 简单转义 HTML 标签，安全流畅展示流式打字机效果
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\n/g, '<br>')
+  }
+
+  // 输出彻底完成后，再一次性渲染成精致 Markdown
+  return marked.parse(text, { breaks: true })
+}
 </script>
 
 <template>
@@ -64,7 +112,33 @@ const renderMarkdown = (text: string) => marked.parse(text || '', { breaks: true
                   🔍 {{ part.state === 'output-available' ? '已检索你的历史爱好与画像记忆' : '正在回忆你的个人偏好...' }}
                 </div>
               </div>
+              <!-- 代码写入人工审批卡片 (偷师 dsh 核心机制) -->
+              <div v-else-if="part.type === 'tool-proposeWriteVueFile'" class="card-wrapper">
+                <div class="approval-card">
+                  <div class="approval-header">
+                    <span>📝 <strong>本地文件写入申请：</strong><code>{{ part.input?.relativePath }}</code></span>
+                  </div>
+                  <p class="approval-desc">{{ part.input?.description }}</p>
 
+                  <!-- 代码预览框 -->
+                  <pre class="code-preview"><code>{{ part.input?.code }}</code></pre>
+
+                  <!-- 状态 A：等待你点击批准或拒绝 -->
+                  <div v-if="part.state === 'input-available'" class="approval-actions">
+                    <button type="button" class="btn-approve" @click="handleApproveWrite(part.toolCallId, part.input, true)">
+                      ✅ 批准写入本地
+                    </button>
+                    <button type="button" class="btn-reject" @click="handleApproveWrite(part.toolCallId, part.input, false)">
+                      ❌ 拒绝
+                    </button>
+                  </div>
+
+                  <!-- 状态 B：你已经处理完了 -->
+                  <div v-else-if="part.state === 'output-available'" class="approval-result">
+                    {{ part.output?.approved ? `🎉 已成功写入本地文件：${part.output.savedPath}` : `🚫 ${part.output?.message}` }}
+                  </div>
+                </div>
+              </div>
               <!-- 4. 穿衣建议卡片 -->
               <div v-else-if="part.type === 'tool-getOutfitAdvice'" class="card-wrapper">
                 <div v-if="part.state !== 'output-available'" class="loading-bar amber">👔 正在分析气温并生成穿衣建议...</div>
@@ -146,4 +220,13 @@ const renderMarkdown = (text: string) => marked.parse(text || '', { breaks: true
 .input-form button { padding: 0 24px; background: #2563eb; color: #fff; border: none; border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
 .input-form button:disabled { opacity: 0.5; cursor: not-allowed; }
 .error-toast { position: fixed; bottom: 84px; left: 50%; transform: translateX(-50%); background: #fef2f2; border: 1px solid #fecaca; color: #dc2626; padding: 10px 16px; border-radius: 10px; font-size: 13px; }
+.approval-card { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px; }
+.approval-header { font-size: 13px; color: #0f172a; margin-bottom: 6px; }
+.approval-desc { font-size: 12px; color: #475569; margin: 0 0 10px; }
+.code-preview { background: #1e293b; color: #e2e8f0; padding: 12px; border-radius: 8px; font-size: 12px; max-height: 220px; overflow: auto; margin: 0 0 12px; }
+.approval-actions { display: flex; gap: 10px; }
+.btn-approve { background: #16a34a; color: #fff; border: none; padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.btn-reject { background: #ef4444; color: #fff; border: none; padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.approval-result { font-size: 12px; font-weight: 600; color: #0f172a; }
+
 </style>

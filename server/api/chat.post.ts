@@ -5,17 +5,59 @@ import { StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio'
 import { z } from 'zod'
 import path from 'node:path'
 
+
 const ark = createOpenAICompatible({
   name: 'ark',
   apiKey: process.env.ARK_API_KEY,
   baseURL: process.env.ARK_BASE_URL!,
 })
+let cachedTools: Record<string, any> | null = null
 
-export default defineEventHandler(async (event) => {
-  const { messages } = await readBody(event)
+async function getAllMcpTools() {
+  // 如果已经启动过，直接秒级返回缓存的工具，0 毫秒延迟！
+  if (cachedTools) return cachedTools
+
   const isWin = process.platform === 'win32'
   const npxCmd = isWin ? 'npx.cmd' : 'npx'
 
+  const [vueMcp, weatherMcp, memoryMcp] = await Promise.all([
+    createMCPClient({
+      transport: new StdioMCPTransport({
+        command: 'node',
+        args: [path.resolve(process.cwd(), 'mcp/vue-components-mcp.mjs')],
+      }),
+    }),
+    createMCPClient({
+      transport: new StdioMCPTransport({
+        command: npxCmd,
+        args: ['-y', '@dangahagan/weather-mcp'],
+        env: { ...process.env, WEATHER_UNITS: 'metric' },
+      }),
+    }),
+    createMCPClient({
+      transport: new StdioMCPTransport({
+        command: npxCmd,
+        args: ['-y', '@modelcontextprotocol/server-memory'],
+        env: { ...process.env, MEMORY_FILE_PATH: path.resolve(process.cwd(), 'knowledge-graph.json') },
+      }),
+    }),
+  ])
+
+  const [vueTools, weatherTools, memoryTools] = await Promise.all([
+    vueMcp.tools(),
+    weatherMcp.tools(),
+    memoryMcp.tools(),
+  ])
+
+  cachedTools = { ...vueTools, ...weatherTools, ...memoryTools }
+  return cachedTools
+}
+export default defineEventHandler(async (event) => {
+  const { messages } = await readBody(event)
+  // 2. 这里调用缓冲池方法，直接秒拿所有 MCP 工具！
+  const mcpTools = await getAllMcpTools()
+  const isWin = process.platform === 'win32'
+  const npxCmd = isWin ? 'npx.cmd' : 'npx'
   // 1. 启动你自研的 Vue 组件库检索 MCP
   const vueMcp = await createMCPClient({
     transport: new StdioMCPTransport({
@@ -49,7 +91,7 @@ export default defineEventHandler(async (event) => {
   const [vueTools, weatherTools, memoryTools] = await Promise.all([
     vueMcp.tools(),
     weatherMcp.tools(),
-    memoryMcp.tools(),
+    memoryMcp.tools()
   ])
 
   const result = streamText({
@@ -59,7 +101,9 @@ export default defineEventHandler(async (event) => {
 1. 每次收到用户消息时，**第一步先调用 read_graph 工具**，查看用户的个人喜好、体质或技术栈习惯。
 2. 当用户流露出任何个人习惯、爱好或开发偏好时，主动调用 create_entities 或 add_observations 存入"User"实体。
 3. 当用户让你**查找历史组件、参考旧项目代码或编写 Vue 业务组件**时，务必先调用 search_my_components 搜索他的历史组件库，找到匹配项后调用 read_component_code 读取源码再按需求改写。
-4. 调用天气工具需要经纬度时，直接将城市转换为经纬度传入，不要直接传中文城市名。`,
+4. 调用天气工具需要经纬度时，直接将城市转换为经纬度传入，不要直接传中文城市名。
+5.调用 proposeWriteVueFile 提交代码后，聊天正文只需一句话总结即可，严禁在正文中再次贴出完整代码！
+`,
     messages: await convertToModelMessages(messages),
     tools: {
       ...vueTools,     // ✅ 挂载你自研的组件库检索工具
@@ -78,6 +122,16 @@ export default defineEventHandler(async (event) => {
           }
         },
       }),
+        // 在 server/api/chat.post.ts 的 tools 里新增这个工具：
+      proposeWriteVueFile: tool({
+        description: '申请在当前项目本地写入或修改一个 Vue 组件文件（需要用户点击审批确认后才会真正写入）',
+        inputSchema: z.object({
+          relativePath: z.string().describe('相对于当前项目根目录的路径，例如：components/NewTable.vue'),
+          description: z.string().describe('本次写入或修改的代码功能说明'),
+          code: z.string().describe('完整的 Vue 单文件组件代码'),
+        }),
+        // 注意：这里故意不写 execute！这样 SDK 会把审批权交给前端 Vue 页面
+  }),
     },
     stopWhen: isStepCount(8),
     onFinish: async () => {
