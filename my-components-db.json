@@ -47647,5 +47647,65 @@
       "工具组件"
     ],
     "isReusable": true
+  },
+  {
+    "projectName": "山东应急相关",
+    "fileName": "cesium-provider.vue",
+    "filePath": "D:\\项目三组\\山东应急相关\\山东应急一期\\sdsyj-web\\src\\views\\disaster-virtualization\\components\\cesium-tool\\cesium-provider.vue",
+    "summary": "Cesium地图底图图源切换组件，展示天地图电子图、遥感图等可选图源，支持点击切换激活底图与主题样式配置",
+    "tags": [
+      "Cesium地图",
+      "图源切换",
+      "GIS组件"
+    ],
+    "isReusable": true
+  },
+  {
+    "projectName": "山东应急相关",
+    "fileName": "cesium-tool.vue",
+    "filePath": "D:\\项目三组\\山东应急相关\\山东应急一期\\sdsyj-web\\src\\views\\disaster-virtualization\\components\\cesium-tool\\cesium-tool.vue",
+    "summary": "基于Cesium的可配置地图工具栏，支持主题切换、工具弹层与点击事件，集成面积、底图、测量等地图操作功能",
+    "tags": [
+      "Cesium地图",
+      "工具栏",
+      "可配置组件"
+    ],
+    "isReusable": true
+  },
+  {
+    "projectName": "山东应急相关",
+    "fileName": "file-show.vue",
+    "filePath": "D:\\项目三组\\山东应急相关\\山东应急一期\\sdsyj-web\\src\\views\\disaster-virtualization\\components\\file-show.vue",
+    "summary": "根据传入的附件类型，渲染支持预览配置的图片或支持播放控件配置的视频的附件展示组件",
+    "tags": [
+      "附件展示",
+      "图片预览",
+      "视频播放"
+    ],
+    "isReusable": true
+  },
+  {
+    "projectName": "山东应急相关",
+    "fileName": "init-upload.vue",
+    "filePath": "D:\\项目三组\\山东应急相关\\山东应急一期\\sdsyj-web\\src\\views\\disaster-virtualization\\components\\init-upload.vue",
+    "summary": "基于Element UI封装的单张图片上传组件，支持图片上传、预览、删除，可配置禁用状态与初始图片回显",
+    "tags": [
+      "图片上传",
+      "文件预览",
+      "ElementUI组件封装"
+    ],
+    "isReusable": true
+  },
+  {
+    "projectName": "山东应急相关",
+    "fileName": "nav-top.vue",
+    "filePath": "D:\\项目三组\\山东应急相关\\山东应急一期\\sdsyj-web\\src\\views\\disaster-virtualization\\components\\nav-top.vue",
+    "summary": "灾害可视化页面的顶部导航组件，用于展示系统专属标题logo与实时天气信息，预留的专题选择功能当前处于隐藏状态",
+    "tags": [
+      "顶部导航栏",
+      "天气信息展示",
+      "业务专属组件"
+    ],
+    "isReusable": false
   }
 ]
