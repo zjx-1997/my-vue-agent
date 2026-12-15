@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useChat } from '@ai-sdk/vue'
 import { marked } from 'marked'
+import { diffLines } from 'diff'
 
 const { messages, sendMessage, addToolOutput, status, error } = useChat({ api: '/api/chat' })
 const input = ref('')
@@ -42,6 +43,37 @@ const handleApproveWrite = async (toolCallId: string, args: any, approved: boole
       output: { approved: false, message: `写入失败: ${err.message}` },
     })
   }
+}
+// 局部 Diff 审批处理与红绿对比卡片
+const handleApproveEdit = async (toolCallId: string, args: any, approved: boolean) => {
+  if (!approved) {
+    addToolOutput({ tool: 'proposeEditFile', toolCallId, output: { approved: false, message: '用户拒绝了局部修改。' } })
+    return
+  }
+  try {
+    const res = await $fetch('/api/edit-file', {
+      method: 'POST',
+      body: { relativePath: args.relativePath, searchBlock: args.searchBlock, replaceBlock: args.replaceBlock },
+    })
+    addToolOutput({ tool: 'proposeEditFile', toolCallId, output: { approved: true, savedPath: res.savedPath } })
+  } catch (err: any) {
+    addToolOutput({ tool: 'proposeEditFile', toolCallId, output: { approved: false, message: err.data?.message || err.message } })
+  }
+}
+// 计算逐行 Git Diff 结构
+const getLineDiff = (oldStr = '', newStr = '') => {
+  const changes = diffLines(oldStr, newStr)
+  const lines: Array<{ type: 'add' | 'del' | 'same'; text: string }> = []
+
+  for (const part of changes) {
+    const type = part.added ? 'add' : part.removed ? 'del' : 'same'
+    // 按换行拆分，去掉末尾空行
+    const partLines = part.value.replace(/\n$/, '').split('\n')
+    for (const line of partLines) {
+      lines.push({ type, text: line })
+    }
+  }
+  return lines
 }
 // 替换你原来的 renderMarkdown 函数：
 const renderMarkdown = (text: string) => {
@@ -148,6 +180,40 @@ const renderMarkdown = (text: string) => {
                 </div>
               </div>
 
+              <!-- 局部精准修改 Diff 审批卡片 -->
+              <div v-else-if="part.type === 'tool-proposeEditFile'" class="card-wrapper">
+                <div class="approval-card">
+                  <div class="approval-header">✂️ <strong>局部代码修改申请：</strong><code>{{ part.input?.relativePath }}</code></div>
+                  <p class="approval-desc">{{ part.input?.description }}</p>
+
+                  <!-- 红绿 Diff 对比框 -->
+                  <div class="diff-box" v-if="false">
+                    <pre class="diff-del">- {{ part.input?.searchBlock }}</pre>
+                    <pre class="diff-add">+ {{ part.input?.replaceBlock }}</pre>
+                  </div>
+                  <!-- 专业 Git 级逐行红绿 Diff 视图 -->
+                  <div class="git-diff-box">
+                    <div
+                      v-for="(line, lIdx) in getLineDiff(part.input?.searchBlock, part.input?.replaceBlock)"
+                      :key="lIdx"
+                      class="diff-line"
+                      :class="line.type"
+                    >
+                      <span class="diff-sign">{{ line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' ' }}</span>
+                      <span class="diff-code">{{ line.text }}</span>
+                    </div>
+                  </div>
+
+                  <div v-if="part.state === 'input-available'" class="approval-actions">
+                    <button type="button" class="btn-approve" @click="handleApproveEdit(part.toolCallId, part.input, true)">✅ 批准局部修改</button>
+                    <button type="button" class="btn-reject" @click="handleApproveEdit(part.toolCallId, part.input, false)">❌ 拒绝</button>
+                  </div>
+                  <div v-else-if="part.state === 'output-available'" class="approval-result">
+                    {{ part.output?.approved ? `🎉 已精准局部更新：${part.output.savedPath}` : `🚫 ${part.output?.message}` }}
+                  </div>
+                </div>
+              </div>
+
               <!-- 5. 其他外部 MCP 工具通用状态 -->
               <div v-else-if="part.type.startsWith('tool-')" class="card-wrapper">
                 <div v-if="part.state === 'output-error'" class="mcp-bar error">⚠️ <strong>MCP 工具 ({{ part.type.replace('tool-', '') }}) 重试中...</strong></div>
@@ -228,5 +294,37 @@ const renderMarkdown = (text: string) => {
 .btn-approve { background: #16a34a; color: #fff; border: none; padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .btn-reject { background: #ef4444; color: #fff; border: none; padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .approval-result { font-size: 12px; font-weight: 600; color: #0f172a; }
+.git-diff-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+.diff-line {
+  display: flex;
+  padding: 2px 10px;
+  white-space: pre;
+}
+.diff-line.same {
+  color: #64748b; /* 没改的上下文行：低调灰色 */
+}
+.diff-line.del {
+  background-color: #fee2e2; /* 删除行：Git 经典浅红底 */
+  color: #991b1b;
+}
+.diff-line.add {
+  background-color: #dcfce7; /* 新增行：Git 经典浅绿底 */
+  color: #166534;
+}
+.diff-sign {
+  width: 18px;
+  flex-shrink: 0;
+  user-select: none;
+  font-weight: bold;
+}
 
 </style>
