@@ -137,7 +137,7 @@ function handleRowClick(row: TableRow, index: number): void {
   font-size: 14px;
   color: var(--at-text-color, #d6e4ff);
   background: var(--at-bg, rgba(6, 24, 48, 0.6));
-  border: 1px solid var(--at-border-color, rgba(64, 158, 255, 0.25));
+  border: 1px solid #f56c6c;
   border-radius: 4px;
 }
 
@@ -195,7 +195,7 @@ function handleRowClick(row: TableRow, index: number): void {
 .alert-table__body td {
   padding: 10px 12px;
   white-space: nowrap;
-  border-bottom: 1px solid var(--at-border-color, rgba(64, 158, 255, 0.15));
+  border-bottom: 1px solid #f56c6c;
 }
 
 .alert-table__body th {

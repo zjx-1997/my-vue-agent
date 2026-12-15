@@ -1,64 +1,110 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useChat } from '@ai-sdk/vue'
 import { marked } from 'marked'
-import { diffLines } from 'diff'
-
-const { messages, sendMessage, addToolOutput, status, error } = useChat({ api: '/api/chat' })
+import { diffLines  } from 'diff'
+// 1. 封装一个统一的保存历史记录方法
+const saveHistory = async () => {
+  await $fetch('/api/history', {
+    method: 'POST',
+    body: { messages: messages.value },
+  })
+}
+const { messages, sendMessage, addToolOutput, status, error } = useChat({ api: '/api/chat',
+  onFinish: saveHistory
+ })
 const input = ref('')
+// 1. 自动从 messages 里提取最近读取过的文件内容（用于定位真实行号）
+const fileCache = computed(() => {
+  const map: Record<string, string> = {}
+  for (const m of messages.value) {
+    for (const part of m.parts || []) {
+      if (part.type === 'tool-readCurrentFile' && part.state === 'output-available' && part.output?.content) {
+        map[part.output.relativePath] = part.output.content
+      }
+    }
+  }
+  return map
+})
+// 2. 升级版逐行 Diff 计算：自动匹配原文件真实起止行号！
+const getLineDiffWithNumbers = (relativePath = '', oldStr = '', newStr = '') => {
+  // 计算这段 searchBlock 在原文件中的真实起始行号
+  let startLine = 1
+  const fullContent = fileCache.value[relativePath]
+  if (fullContent && oldStr) {
+    const idx = fullContent.indexOf(oldStr)
+    if (idx !== -1) {
+      startLine = fullContent.slice(0, idx).split('\n').length
+    }
+  }
 
+  const changes = diffLines(oldStr, newStr)
+  const lines: Array<{ type: 'add' | 'del' | 'same'; oldNum: number | string; newNum: number | string; text: string }> = []
+
+  let oldLine = startLine
+  let newLine = startLine
+
+  for (const part of changes) {
+    const type = part.added ? 'add' : part.removed ? 'del' : 'same'
+    const partLines = part.value.replace(/\n$/, '').split('\n')
+
+    for (const line of partLines) {
+      if (type === 'same') {
+        lines.push({ type, oldNum: oldLine++, newNum: newLine++, text: line })
+      } else if (type === 'del') {
+        lines.push({ type, oldNum: oldLine++, newNum: '', text: line })
+      } else {
+        lines.push({ type, oldNum: '', newNum: newLine++, text: line })
+      }
+    }
+  }
+
+  const endLine = startLine + oldStr.split('\n').length - 1
+  return {
+    lineRange: fullContent ? `第 ${startLine} ~ ${endLine} 行` : '',
+    lines,
+  }
+}
 const handleSubmit = () => {
   if (!input.value.trim() || status.value !== 'ready') return
   sendMessage({ text: input.value })
   input.value = ''
 }
-// 处理用户的审批点击
+// 4. 在你的两个审批按钮方法里，传上 description，并在最后调一下 await saveHistory()
 const handleApproveWrite = async (toolCallId: string, args: any, approved: boolean) => {
   if (!approved) {
-    // 拒绝写入
-    addToolOutput({
-      tool: 'proposeWriteVueFile',
-      toolCallId,
-      output: { approved: false, message: '用户拒绝了本次文件写入。' },
-    })
+    addToolOutput({ tool: 'proposeWriteVueFile', toolCallId, output: { approved: false, message: '用户拒绝了本次文件写入。' } })
+    await saveHistory() // 拒绝状态也保存进历史！
     return
   }
-
   try {
-    // 批准写入：调用接口写盘
     const res = await $fetch('/api/write-file', {
       method: 'POST',
-      body: { relativePath: args.relativePath, code: args.code },
+      body: { relativePath: args.relativePath, code: args.code, description: args.description },
     })
-    // 通知 Agent 写入完成，继续对话
-    addToolOutput({
-      tool: 'proposeWriteVueFile',
-      toolCallId,
-      output: { approved: true, savedPath: res.savedPath },
-    })
+    addToolOutput({ tool: 'proposeWriteVueFile', toolCallId, output: { approved: true, savedPath: res.savedPath } })
   } catch (err: any) {
-    addToolOutput({
-      tool: 'proposeWriteVueFile',
-      toolCallId,
-      output: { approved: false, message: `写入失败: ${err.message}` },
-    })
+    addToolOutput({ tool: 'proposeWriteVueFile', toolCallId, output: { approved: false, message: `写入失败: ${err.message}` } })
   }
+  await saveHistory() // 批准状态同步保存进历史！
 }
-// 局部 Diff 审批处理与红绿对比卡片
+
 const handleApproveEdit = async (toolCallId: string, args: any, approved: boolean) => {
   if (!approved) {
     addToolOutput({ tool: 'proposeEditFile', toolCallId, output: { approved: false, message: '用户拒绝了局部修改。' } })
+    await saveHistory()
     return
   }
   try {
     const res = await $fetch('/api/edit-file', {
       method: 'POST',
-      body: { relativePath: args.relativePath, searchBlock: args.searchBlock, replaceBlock: args.replaceBlock },
+      body: { relativePath: args.relativePath, searchBlock: args.searchBlock, replaceBlock: args.replaceBlock, description: args.description },
     })
     addToolOutput({ tool: 'proposeEditFile', toolCallId, output: { approved: true, savedPath: res.savedPath } })
   } catch (err: any) {
     addToolOutput({ tool: 'proposeEditFile', toolCallId, output: { approved: false, message: err.data?.message || err.message } })
   }
+  await saveHistory()
 }
 // 计算逐行 Git Diff 结构
 const getLineDiff = (oldStr = '', newStr = '') => {
@@ -93,6 +139,19 @@ const renderMarkdown = (text: string) => {
   // 输出彻底完成后，再一次性渲染成精致 Markdown
   return marked.parse(text, { breaks: true })
 }
+// 3. （可选）加一个清空记录按钮的方法
+const clearHistory = async () => {
+  await $fetch('/api/history', { method: 'DELETE' })
+  messages.value = []
+}
+// 3. 页面打开/刷新时，自动还原上次的聊天记录和所有卡片
+onMounted(async () => {
+  const saved = await $fetch<any[]>('/api/history')
+  if (saved && saved.length > 0) {
+    messages.value = saved
+  }
+})
+
 </script>
 
 <template>
@@ -102,6 +161,9 @@ const renderMarkdown = (text: string) => {
       <span class="status-badge" :class="{ busy: status !== 'ready' }">
         {{ status === 'ready' ? '● 就绪' : '● 推理中...' }}
       </span>
+      <button v-if="messages.length > 0" type="button" class="clear-btn" @click="clearHistory">
+        🗑️ 清空记录
+      </button>
     </header>
 
     <div v-if="messages.length === 0" class="empty-state">
@@ -183,22 +245,28 @@ const renderMarkdown = (text: string) => {
               <!-- 局部精准修改 Diff 审批卡片 -->
               <div v-else-if="part.type === 'tool-proposeEditFile'" class="card-wrapper">
                 <div class="approval-card">
-                  <div class="approval-header">✂️ <strong>局部代码修改申请：</strong><code>{{ part.input?.relativePath }}</code></div>
+                  <div class="approval-header">
+                    <span>✂️ <strong>局部代码修改：</strong><code>{{ part.input?.relativePath }}</code></span>
+                    <!-- 右上角醒目展示真实行号区间 -->
+                    <span
+        v-if="getLineDiffWithNumbers(part.input?.relativePath, part.input?.searchBlock, part.input?.replaceBlock).lineRange"
+        class="line-range-badge"
+      >
+        📍 {{ getLineDiffWithNumbers(part.input?.relativePath, part.input?.searchBlock, part.input?.replaceBlock).lineRange }}
+                    </span>
+                  </div>
                   <p class="approval-desc">{{ part.input?.description }}</p>
 
-                  <!-- 红绿 Diff 对比框 -->
-                  <div class="diff-box" v-if="false">
-                    <pre class="diff-del">- {{ part.input?.searchBlock }}</pre>
-                    <pre class="diff-add">+ {{ part.input?.replaceBlock }}</pre>
-                  </div>
-                  <!-- 专业 Git 级逐行红绿 Diff 视图 -->
+                  <!-- 带左右真实行号的 Git Diff 视图 -->
                   <div class="git-diff-box">
                     <div
-                      v-for="(line, lIdx) in getLineDiff(part.input?.searchBlock, part.input?.replaceBlock)"
+                      v-for="(line, lIdx) in getLineDiffWithNumbers(part.input?.relativePath, part.input?.searchBlock, part.input?.replaceBlock).lines"
                       :key="lIdx"
                       class="diff-line"
                       :class="line.type"
                     >
+                      <span class="diff-num">{{ line.oldNum }}</span>
+                      <span class="diff-num">{{ line.newNum }}</span>
                       <span class="diff-sign">{{ line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' ' }}</span>
                       <span class="diff-code">{{ line.text }}</span>
                     </div>
