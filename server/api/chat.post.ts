@@ -16,7 +16,15 @@ export default defineEventHandler(async (event) => {
   const isWin = process.platform === 'win32'
   const npxCmd = isWin ? 'npx.cmd' : 'npx'
 
-  // 1. 天气 MCP（免安装，自动拉取运行）
+  // 1. 启动你自研的 Vue 组件库检索 MCP
+  const vueMcp = await createMCPClient({
+    transport: new StdioMCPTransport({
+      command: 'node',
+      args: [path.resolve(process.cwd(), 'mcp/vue-components-mcp.mjs')],
+    }),
+  })
+
+  // 2. 启动天气 MCP
   const weatherMcp = await createMCPClient({
     transport: new StdioMCPTransport({
       command: npxCmd,
@@ -25,34 +33,38 @@ export default defineEventHandler(async (event) => {
     }),
   })
 
-  // 2. 长记忆 MCP（同样免安装，自动拉取运行）
+  // 3. 启动长记忆 MCP
   const memoryMcp = await createMCPClient({
     transport: new StdioMCPTransport({
       command: npxCmd,
       args: ['-y', '@modelcontextprotocol/server-memory'],
       env: {
         ...process.env,
-        // 自动在项目根目录生成知识图谱文件，保存你的所有喜好
         MEMORY_FILE_PATH: path.resolve(process.cwd(), 'knowledge-graph.json'),
       },
     }),
   })
 
-  const weatherTools = await weatherMcp.tools()
-  const memoryTools = await memoryMcp.tools()
+  // 并行拉取三个 MCP 的工具（省时间）
+  const [vueTools, weatherTools, memoryTools] = await Promise.all([
+    vueMcp.tools(),
+    weatherMcp.tools(),
+    memoryMcp.tools(),
+  ])
 
   const result = streamText({
     model: ark(process.env.ARK_MODEL_ID!),
-    system: `你是一个拥有长期知识图谱记忆的智能私人助手。
-【记忆自动化规则】：
-1. 每次收到用户消息时，**第一步必须先调用 read_graph 工具**，查看你之前记住的关于用户的姓名、体质、穿衣偏好、兴趣爱好、饮食习惯或常去城市。
-2. 在对话过程中，只要用户无意间透露了任何个人特征、兴趣爱好、穿衣风格或生活习惯（例如："我喜欢摄影"、"我特别怕冷"、"我喜欢极简运动风"、"我不吃辣"），即使他没有说"记住"，你也要**主动调用 create_entities 或 add_observations 工具**，将其归档到"User(用户)"实体下永久保存！
-3. 回复用户的天气或穿衣咨询时，必须深度结合记忆里的爱好与体质给出量身定制的建议。
-4. 调用天气工具需要经纬度时，直接将城市转换为经纬度传入（例如北京：39.9042, 116.4074），不要直接传中文城市名。`,
+    system: `你是一个拥有长期知识图谱记忆、且精通前端开发的智能私人助手。
+【核心工作规则】：
+1. 每次收到用户消息时，**第一步先调用 read_graph 工具**，查看用户的个人喜好、体质或技术栈习惯。
+2. 当用户流露出任何个人习惯、爱好或开发偏好时，主动调用 create_entities 或 add_observations 存入"User"实体。
+3. 当用户让你**查找历史组件、参考旧项目代码或编写 Vue 业务组件**时，务必先调用 search_my_components 搜索他的历史组件库，找到匹配项后调用 read_component_code 读取源码再按需求改写。
+4. 调用天气工具需要经纬度时，直接将城市转换为经纬度传入，不要直接传中文城市名。`,
     messages: await convertToModelMessages(messages),
     tools: {
-      ...weatherTools,
-      ...memoryTools,
+      ...vueTools,     // ✅ 挂载你自研的组件库检索工具
+      ...weatherTools, // ✅ 挂载天气工具
+      ...memoryTools,  // ✅ 挂载长记忆工具
       getOutfitAdvice: tool({
         description: '根据气温情况获取专业的穿衣搭配建议',
         inputSchema: z.object({
@@ -69,7 +81,8 @@ export default defineEventHandler(async (event) => {
     },
     stopWhen: isStepCount(8),
     onFinish: async () => {
-      await Promise.all([weatherMcp.close(), memoryMcp.close()])
+      // 对话结束统一释放三个 MCP 进程
+      await Promise.all([vueMcp.close(), weatherMcp.close(), memoryMcp.close()])
     },
   })
 

@@ -1,1 +1,1 @@
-{"type":"entity","name":"User","entityType":"person","observations":["喜欢看海","2025年12月中旬出差去福州"]}
+{"type":"entity","name":"User","entityType":"person","observations":["喜欢看海","2025年12月中旬出差去福州","历史项目 dev3（D:\\项目三组）前端技术栈为 Vue2 Options API + Element UI + axios，采用 props 传回调函数、this.$axios.post 调接口的写法","做过驾驶舱/大屏类暗色风格业务（组件目录 cockpitPopup、样式类 el-table-dark），涉及气象/台风业务数据展示"]}
