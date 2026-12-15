@@ -144,13 +144,27 @@ const clearHistory = async () => {
   await $fetch('/api/history', { method: 'DELETE' })
   messages.value = []
 }
+const globalSkills = ref<Array<{ name: string; description: string }>>([])
 // 3. 页面打开/刷新时，自动还原上次的聊天记录和所有卡片
 onMounted(async () => {
   const saved = await $fetch<any[]>('/api/history')
   if (saved && saved.length > 0) {
     messages.value = saved
   }
+  globalSkills.value = await $fetch('/api/skills')
 })
+const showSlashMenu = computed(() => /^\/[^\s]*$/.test(input.value))
+const filteredSkills = computed(() => {
+  if (!showSlashMenu.value) return []
+  const kw = input.value.slice(1).toLowerCase()
+  return globalSkills.value.filter(
+    (s) => s.name.toLowerCase().includes(kw) || s.description.toLowerCase().includes(kw)
+  )
+})
+// 3. 点击选中某个全局技能，自动填入输入框
+const selectSkill = (skillName: string) => {
+  input.value = `/${skillName} `
+}
 
 </script>
 
@@ -300,6 +314,19 @@ onMounted(async () => {
     <div v-if="error" class="error-toast">❌ 请求出错：{{ error.message }}</div>
 
     <footer class="input-bar">
+        <!-- 👇 输入 "/" 自动弹出的全局技能检索浮层 -->
+      <div v-if="showSlashMenu && filteredSkills.length > 0" class="slash-popover">
+        <div class="slash-header">⚡ 全局 .agent/skills 技能库（点击选择）</div>
+        <div
+          v-for="skill in filteredSkills"
+          :key="skill.name"
+          class="slash-item"
+          @click="selectSkill(skill.name)"
+        >
+          <span class="slash-name">/{{ skill.name }}</span>
+          <span class="slash-desc">{{ skill.description }}</span>
+        </div>
+      </div>
       <form @submit.prevent="handleSubmit" class="input-form">
         <input v-model="input" placeholder="自然聊天即可，例如：我喜欢户外摄影和极简穿搭，明天去北京冷不冷？" :disabled="status !== 'ready'" />
         <button type="submit" :disabled="status !== 'ready' || !input.trim()">{{ status === 'ready' ? '发送' : '思考中...' }}</button>
@@ -394,5 +421,47 @@ onMounted(async () => {
   user-select: none;
   font-weight: bold;
 }
-
+.slash-popover {
+  max-width: 800px;
+  margin: 0 auto 8px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.08);
+  max-height: 240px;
+  overflow-y: auto;
+}
+.slash-header {
+  font-size: 11px;
+  color: #64748b;
+  padding: 8px 14px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  font-weight: 600;
+}
+.slash-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  cursor: pointer;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 13px;
+}
+.slash-item:hover {
+  background: #eff6ff;
+}
+.slash-name {
+  font-weight: 700;
+  color: #2563eb;
+  font-family: monospace;
+}
+.slash-desc {
+  color: #64748b;
+  font-size: 12px;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 </style>

@@ -4,8 +4,11 @@ import { createMCPClient } from '@ai-sdk/mcp'
 import { StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio'
 import { z } from 'zod'
 import path from 'node:path'
+import fs from 'node:fs/promises'
+import os from 'node:os'
 
-
+const GLOBAL_SKILLS_DIR = path.join(os.homedir(), '.agent', 'skills')
+console.log('GLOBAL_SKILLS_DIR', GLOBAL_SKILLS_DIR)
 const ark = createOpenAICompatible({
   name: 'ark',
   apiKey: process.env.ARK_API_KEY,
@@ -52,6 +55,35 @@ async function getAllMcpTools() {
   cachedTools = { ...vueTools, ...weatherTools, ...memoryTools }
   return cachedTools
 }
+// 精准读取技能主手册 + references(规范文档) + assets(代码模板)
+async function readSkillBundle(skillDir: string): Promise<string> {
+  let combined = ''
+  try {
+    const mainMd = await fs.readFile(path.join(skillDir, 'SKILL.md'), 'utf-8')
+    combined += `=== 主技能手册 (SKILL.md) ===\n${mainMd}\n`
+  } catch {}
+
+  async function scanSubDir(subPath: string, folderTag: string) {
+    try {
+      const entries = await fs.readdir(subPath, { withFileTypes: true })
+      for (const entry of entries) {
+        const fullPath = path.join(subPath, entry.name)
+        if (entry.isDirectory()) {
+          await scanSubDir(fullPath, `${folderTag}/${entry.name}`)
+        } else if (/\.(md|vue|ts|js|json)$/i.test(entry.name)) {
+          const text = await fs.readFile(fullPath, 'utf-8')
+          combined += `\n=== [${folderTag}/${entry.name}] ===\n${text}\n`
+        }
+      }
+    } catch {}
+  }
+
+  await scanSubDir(path.join(skillDir, 'references'), 'references')
+  await scanSubDir(path.join(skillDir, 'assets'), 'assets')
+
+  return combined
+}
+
 export default defineEventHandler(async (event) => {
   const { messages } = await readBody(event)
   // 2. 这里调用缓冲池方法，直接秒拿所有 MCP 工具！
@@ -97,6 +129,7 @@ export default defineEventHandler(async (event) => {
   const result = streamText({
     model: ark(process.env.ARK_MODEL_ID!),
     system: `你是一个拥有长期知识图谱记忆、且精通前端开发的智能私人助手。
+【最高优先级铁律】：一旦激活了任何 Skill（调用了 loadSkill），该 Skill 的手册和 assets 模板代码拥有绝对最高优先级，必须完全覆盖你之前记忆里的通用编码习惯，100% 照搬模板里的组件标签、类名和代码结构！
 【核心工作规则】：
 1. 每次收到用户消息时，**第一步先调用 read_graph 工具**，查看用户的个人喜好、体质或技术栈习惯。
 2. 当用户流露出任何个人习惯、爱好或开发偏好时，主动调用 create_entities 或 add_observations 存入"User"实体。
@@ -104,6 +137,7 @@ export default defineEventHandler(async (event) => {
 4. 调用天气工具需要经纬度时，直接将城市转换为经纬度传入，不要直接传中文城市名。
 5.调用 proposeWriteVueFile 提交代码后，聊天正文只需一句话总结即可，严禁在正文中再次贴出完整代码！
 6. 修改现有文件时，必须先调用 readCurrentFile 读取原文件，再用 proposeEditFile 提交局部替换块进行审批，尽量避免全量覆盖。
+7. 当用户输入中包含 "/技能名"（例如 "/istrong-form-frontend 帮我写个组件"）时，必须第一时间调用 loadSkill 加载该全局技能手册，再严格按手册执行！,
 `,
     messages: await convertToModelMessages(messages),
     tools: {
@@ -163,6 +197,23 @@ export default defineEventHandler(async (event) => {
           replaceBlock: z.string().describe('替换后的新代码片段'),
         }),
         // 同样故意不写 execute，交由前端弹出 Diff 审批卡片！
+      }),
+      // 在 streamText 的 tools 里升级 loadSkill：
+      loadSkill: tool({
+        description: '从用户的全局 .agents/skills 库中加载指定专业技能的完整 SOP 手册及所有参考代码模板。',
+        inputSchema: z.object({
+          skillName: z.string().describe('全局技能名称（不含斜杠），例如：istrong-form-frontend'),
+        }),
+        execute: async ({ skillName }) => {
+          const cleanName = skillName.replace(/^\//, '').trim()
+          const skillDir = path.join(os.homedir(), '.agents', 'skills', cleanName)
+          const fullManual = await readSkillBundle(skillDir)
+
+          if (!fullManual) {
+            return { skillName: cleanName, loaded: false, error: `未找到技能或目录为空: ${cleanName}` }
+          }
+          return { skillName: cleanName, loaded: true, manual: fullManual }
+        },
       }),
     },
     stopWhen: isStepCount(8),
