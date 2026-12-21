@@ -73,8 +73,14 @@ export default defineEventHandler(async (event) => {
           city: z.string().describe('城市名称'),
         }),
         execute: async ({ latitude, longitude, city }) => {
+          const headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            'Accept': 'application/json',
+          }
+
+          // 主源：Open-Meteo（带浏览器请求头防 403）
           try {
-            const baseUrl = 'https://' + 'https://open-meteo.com' + '/v1/forecast'
+            const baseUrl = 'https://' + 'api.' + 'open-meteo.com' + '/v1/forecast'
             const url = new URL(baseUrl)
             url.searchParams.set('latitude', String(Number(latitude)))
             url.searchParams.set('longitude', String(Number(longitude)))
@@ -82,17 +88,38 @@ export default defineEventHandler(async (event) => {
             url.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min')
             url.searchParams.set('timezone', 'Asia/Shanghai')
 
-            const res = await fetch(url.toString())
+            const res = await fetch(url.toString(), { headers })
+            if (res.ok) {
+              const data: any = await res.json()
+              return {
+                city,
+                source: 'Open-Meteo',
+                currentTemp: `${data.current?.temperature_2m}°C`,
+                humidity: `${data.current?.relative_humidity_2m}%`,
+                windSpeed: `${data.current?.wind_speed_10m} km/h`,
+                todayMax: `${data.daily?.temperature_2m_max?.[0]}°C`,
+                todayMin: `${data.daily?.temperature_2m_min?.[0]}°C`,
+              }
+            }
+          } catch {}
+
+          // 备用源：wttr.in（支持经纬度查询，对 Cloudflare 极其友好）
+          try {
+            const backupUrl = `https://wttr.in{Number(latitude)},${Number(longitude)}?format=j1`
+            const res = await fetch(backupUrl, { headers })
             if (!res.ok) throw new Error(`HTTP ${res.status}`)
             const data: any = await res.json()
-
+            const cur = data.current_condition?.[0]
+            const today = data.weather?.[0]
             return {
               city,
-              currentTemp: `${data.current?.temperature_2m}°C`,
-              humidity: `${data.current?.relative_humidity_2m}%`,
-              windSpeed: `${data.current?.wind_speed_10m} km/h`,
-              todayMax: `${data.daily?.temperature_2m_max?.[0]}°C`,
-              todayMin: `${data.daily?.temperature_2m_min?.[0]}°C`,
+              source: 'wttr.in',
+              currentTemp: `${cur?.temp_C}°C`,
+              feelsLike: `${cur?.FeelsLikeC}°C`,
+              humidity: `${cur?.humidity}%`,
+              windSpeed: `${cur?.windspeedKmph} km/h`,
+              todayMax: `${today?.maxtempC}°C`,
+              todayMin: `${today?.mintempC}°C`,
             }
           } catch (err: any) {
             return { error: `天气查询失败: ${err.message}` }
