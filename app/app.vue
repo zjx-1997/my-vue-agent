@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { useChat } from '@ai-sdk/vue'
 import { marked } from 'marked'
 import { diffLines  } from 'diff'
+import AgentSettingsModal from './components/AgentSettingsModal.vue'
 // 1. 封装一个统一的保存历史记录方法
 const saveHistory = async () => {
   await $fetch('/api/history', {
@@ -165,6 +166,7 @@ const filteredSkills = computed(() => {
 const selectSkill = (skillName: string) => {
   input.value = `/${skillName} `
 }
+const showSettings = ref(false)
 
 </script>
 
@@ -178,6 +180,7 @@ const selectSkill = (skillName: string) => {
       <button v-if="messages.length > 0" type="button" class="clear-btn" @click="clearHistory">
         🗑️ 清空记录
       </button>
+      <button @click="showSettings = true">⚙️ 模型与插件</button>
     </header>
 
     <div v-if="messages.length === 0" class="empty-state">
@@ -332,6 +335,7 @@ const selectSkill = (skillName: string) => {
         <button type="submit" :disabled="status !== 'ready' || !input.trim()">{{ status === 'ready' ? '发送' : '思考中...' }}</button>
       </form>
     </footer>
+    <AgentSettingsModal v-if="showSettings" @close="showSettings = false" />
   </div>
 </template>
 <style scoped>
