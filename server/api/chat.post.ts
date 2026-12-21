@@ -74,8 +74,18 @@ export default defineEventHandler(async (event) => {
         }),
         execute: async ({ latitude, longitude, city }) => {
           try {
-            const url = `https://open-meteo.com{latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=Asia%2FShanghai`
-            const data: any = await $fetch(url)
+            const baseUrl = 'https://' + 'https://open-meteo.com' + '/v1/forecast'
+            const url = new URL(baseUrl)
+            url.searchParams.set('latitude', String(Number(latitude)))
+            url.searchParams.set('longitude', String(Number(longitude)))
+            url.searchParams.set('current', 'temperature_2m,relative_humidity_2m,wind_speed_10m')
+            url.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min')
+            url.searchParams.set('timezone', 'Asia/Shanghai')
+
+            const res = await fetch(url.toString())
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
+            const data: any = await res.json()
+
             return {
               city,
               currentTemp: `${data.current?.temperature_2m}°C`,
