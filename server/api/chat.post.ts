@@ -6,6 +6,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { getAgentConfig, PLUGINS_DIR, SKILLS_DIR } from '../agent/config-manager'
 import { loadDynamicPlugins } from '../agent/plugin-loader'
+import { browserTools } from '../agent/tools/browser-tools'
 
 export default defineEventHandler(async (event) => {
   const { messages } = await readBody(event)
@@ -36,7 +37,7 @@ export default defineEventHandler(async (event) => {
     messages: await convertToModelMessages(messages),
     tools: {
       ...dynamicTools,
-
+      ...browserTools,
       create_plugin: tool({
         description: '编写一个新的本地工具插件（.mjs ESM格式）并保存到用户本地插件目录',
         inputSchema: z.object({
