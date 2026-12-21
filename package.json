@@ -1,13 +1,16 @@
 {
   "name": "my-vue-agent",
+  "version": "1.0.0",
   "type": "module",
   "private": true,
+  "main": "electron/main.cjs",
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare"
+    "postinstall": "nuxt prepare",
+    "desktop:build": "nuxt build && electron-builder --win"
   },
   "dependencies": {
     "@ai-sdk/mcp": "^2.0.115",
@@ -28,6 +31,41 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@types/diff": "^8.0.0"
+    "@types/diff": "^8.0.0",
+    "electron": "^33.4.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "xyz.zhoujingxia.agent",
+    "productName": "ZJX-Agent",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".output",
+        "to": "nuxt-output"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
   }
 }

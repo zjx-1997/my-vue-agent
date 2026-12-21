@@ -1,26 +1,46 @@
 <script setup lang="ts">
 const emit = defineEmits<{ (e: 'close'): void }>()
-
+const DS_URL = 'https://' + 'https://deepseek.com'
+const ARK_URL = 'https://' + 'https://volces.com' + '/api/v3'
+const OLLAMA_URL = 'http://' + '127.0.0.1:11434' + '/v1'
 const form = reactive({
   providerName: 'DeepSeek',
-  baseURL: 'https://deepseek.com',
+  baseURL: DS_URL,
   apiKey: '',
   modelId: 'deepseek-chat',
 })
 const plugins = ref<{ fileName: string; name: string; description: string }[]>([])
 const saving = ref(false)
 const tip = ref('')
-
+const testing = ref(false)
+const testResult = ref<{ success: boolean; message: string } | null>(null)
+const showKey = ref(false)
 const presets = [
-  { label: 'DeepSeek 官方', providerName: 'DeepSeek', baseURL: 'https://deepseek.com', modelId: 'deepseek-chat' },
-  { label: '火山引擎豆包', providerName: 'Volcengine', baseURL: 'https://volces.com', modelId: 'ep-你的接入点ID' },
-  { label: '本地 Ollama', providerName: 'Ollama', baseURL: 'http://127.0.0', modelId: 'qwen2.5:7b' },
+  { label: 'DeepSeek 官方', providerName: 'DeepSeek', baseURL: DS_URL, modelId: 'deepseek-chat' },
+  { label: '火山引擎豆包', providerName: 'Volcengine', baseURL: ARK_URL, modelId: 'ep-你的接入点ID' },
+  { label: '本地 Ollama', providerName: 'Ollama', baseURL: OLLAMA_URL, modelId: 'qwen2.5:7b' },
 ]
 
 function applyPreset(p: (typeof presets)[0]) {
   form.providerName = p.providerName
   form.baseURL = p.baseURL
   form.modelId = p.modelId
+  testResult.value = null
+}
+
+async function handleTest() {
+  testing.value = true
+  testResult.value = null
+  try {
+    testResult.value = await $fetch('/api/settings/test', {
+      method: 'POST',
+      body: form,
+    })
+  } catch (err: any) {
+    testResult.value = { success: false, message: err.message }
+  } finally {
+    testing.value = false
+  }
 }
 
 async function loadData() {
@@ -30,9 +50,9 @@ async function loadData() {
   ])
   if (cfgRes) {
     form.providerName = cfgRes.providerName || 'DeepSeek'
-    form.baseURL = cfgRes.baseURL || ''
+    form.baseURL = cfgRes.baseURL || DS_URL
     form.apiKey = cfgRes.apiKey || ''
-    form.modelId = cfgRes.modelId || ''
+    form.modelId = cfgRes.modelId || 'deepseek-chat'
   }
   plugins.value = pluginRes?.plugins || []
 }
@@ -68,20 +88,35 @@ onMounted(loadData)
         </div>
 
         <label>接口地址 (Base URL)</label>
-        <input v-model="form.baseURL" placeholder="https://deepseek.com" />
+        <input v-model="form.baseURL" :placeholder="DS_URL" />
 
         <label>API Key 密钥</label>
-        <input v-model="form.apiKey" type="password" placeholder="sk-xxxxxx（本地 Ollama 可随便填）" />
+        <div class="key-field">
+          <input
+            v-model="form.apiKey"
+            :type="showKey ? 'text' : 'password'"
+            placeholder="sk-xxxxxx（本地 Ollama 可随便填）"
+          />
+          <button type="button" class="eye-btn" @click="showKey = !showKey">
+            {{ showKey ? '🙈 隐藏' : '👁️ 查看' }}
+          </button>
+        </div>
 
         <label>模型 ID (Model ID)</label>
         <input v-model="form.modelId" placeholder="deepseek-chat 或 ep-xxxxxx" />
 
         <div class="action-row">
+          <button class="test-btn" type="button" :disabled="testing" @click="handleTest">
+            {{ testing ? '测试中...' : '🔌 测试连接' }}
+          </button>
           <button class="save-btn" :disabled="saving" @click="handleSave">
             {{ saving ? '保存中...' : '保存模型配置' }}
           </button>
-          <span v-if="tip" class="tip-text">{{ tip }}</span>
         </div>
+        <p v-if="testResult" :class="testResult.success ? 'tip-ok' : 'tip-err'">
+          {{ testResult.message }}
+        </p>
+        <p v-if="tip" class="tip-ok">{{ tip }}</p>
       </div>
 
       <div class="section">
@@ -113,11 +148,17 @@ label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; c
 input { width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; box-sizing: border-box; }
 .action-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
 .save-btn { background: #2563eb; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
-.tip-text { font-size: 13px; color: #059669; }
+.test-btn { background: #f3f4f6; color: #1f2937; border: 1px solid #d1d5db; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+.tip-ok { font-size: 13px; color: #059669; margin-top: 8px; }
+.tip-err { font-size: 13px; color: #dc2626; margin-top: 8px; word-break: break-all; }
 .sub-hint { font-size: 12px; color: #6b7280; margin: 4px 0 10px; }
 .empty-box { background: #f3f4f6; padding: 12px; border-radius: 8px; font-size: 13px; color: #4b5563; }
 .plugin-item { border: 1px solid #e5e7eb; padding: 10px; border-radius: 8px; margin-bottom: 8px; }
 .plugin-title { font-weight: 600; font-size: 14px; }
 .plugin-title span { font-weight: normal; font-size: 12px; color: #6b7280; }
 .plugin-desc { font-size: 13px; color: #4b5563; margin-top: 4px; }
+.key-field { position: relative; display: flex; align-items: center; }
+.key-field input { padding-right: 76px; }
+.eye-btn { position: absolute; right: 6px; border: 1px solid #d1d5db; background: #f9fafb; border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; color: #374151; }
+
 </style>

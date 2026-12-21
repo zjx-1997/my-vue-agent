@@ -96,5 +96,10 @@ export default {
     stopWhen: isStepCount(8),
   })
 
-  return result.toUIMessageStreamResponse()
+  return result.toUIMessageStreamResponse({
+    getErrorMessage: (error: any) => {
+      console.error('[Chat Error]:', error)
+      return error?.cause?.message || error?.message || String(error)
+    },
+  })
 })
